@@ -37,3 +37,7 @@ Design: helles Papier (`#f4eee4`), Bordeaux-Akzent (`#8a2b34`), Fraunces (Serif)
 - Kommentare oder Diskussion pro Buch
 - Erinnerung vor dem festgelegten Treffen
 - Günstigeres Modell für die Erkennung, falls das Guthaben zu schnell sinkt
+
+## Nebenbei: Haushalts-Ansicht aus TaxLab (`haushalt/`, seit 30.12.2026)
+
+`haushalt/index.html` gehört nicht zu Bibliophile, sondern zu TaxLab (Repo gif-studio, `TaxLab/Engine/HouseholdShare.swift`). Es nutzt nur dasselbe GitHub Pages und dasselbe Supabase-Projekt (Tabelle `tl_shares`, Funktionen `tl_share_*`, Skript in gif-studio `TaxLab/Freigabe/setup.sql`). Die Daten sind Ende-zu-Ende verschlüsselt, der Schlüssel steht nur im Link hinter `#`. Ohne Link zeigt die Seite nichts.
