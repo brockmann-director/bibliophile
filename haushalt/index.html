@@ -153,7 +153,7 @@ function render(){
 
   const label = state.month ? MONTHS_LONG[state.month-1] + " " + state.year : String(state.year);
   const tiles = el("div","grid"); tiles.style.marginTop = "12px";
-  [["Eingänge", sumIn, "in"], ["Ausgaben", sumOut, "out"], ["Übrig", sumIn - sumOut, sumIn >= sumOut ? "in" : "out"]].forEach(([t,v,cls]) => {
+  [["Eingänge", sumIn, "in"], ["Ausgaben", sumOut, "out"]].forEach(([t,v,cls]) => {
     const d = el("div","card tile"); d.append(el("div","t",t + " · " + label), el("div","v num " + cls, eur(v))); tiles.append(d);
   });
   app.append(tiles);
