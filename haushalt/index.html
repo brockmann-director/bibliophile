@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f5f3ee">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Haushalt">
+<title>Haushalt</title>
+<!--
+  Haushalts-Ansicht aus TaxLab (0.46). Die Daten liegen verschlüsselt in Supabase (tl_shares);
+  der Schlüssel steht nur im Link hinter „#“ und wird nie an einen Server geschickt.
+  Entschlüsselt wird hier im Browser (AES-GCM, WebCrypto). Ohne Link zeigt die Seite nichts.
+-->
+<style>
+:root{--bg:#f5f3ee;--card:#fff;--ink:#1d1d1b;--muted:#7a776f;--line:#e4e0d6;--in:#2f7d5b;--out:#b5523b;--accent:#c98a2b}
+@media (prefers-color-scheme:dark){:root{--bg:#171614;--card:#22211e;--ink:#f1eee6;--muted:#9c978c;--line:#34322d;--in:#5fbf91;--out:#e27a62;--accent:#e0a64a}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:760px;margin:0 auto;padding:22px 16px 60px}
+h1{font-size:28px;margin:0;letter-spacing:-.01em}
+.sub{color:var(--muted);font-size:13px;margin-top:2px}
+.sec{font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin:28px 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+.tile .t{font-size:12px;color:var(--muted)}
+.tile .v{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:2px}
+.tile .d{font-size:12px;color:var(--muted)}
+.tile.total{border-color:var(--accent)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer;color:var(--ink)}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+select{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:6px 10px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.in{color:var(--in)} .out{color:var(--out)}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.months{display:flex;align-items:flex-end;gap:6px;height:150px;padding-top:8px}
+.mcol{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;min-width:0}
+.mbars{display:flex;align-items:flex-end;gap:2px;height:120px;width:100%;justify-content:center}
+.mbars span{display:block;width:42%;max-width:14px;border-radius:3px 3px 0 0}
+.mbars .i{background:var(--in)} .mbars .o{background:var(--out)}
+.mcol small{font-size:11px;color:var(--muted)}
+.mcol.sel small{color:var(--ink);font-weight:600}
+.cat{padding:9px 0;border-bottom:1px solid var(--line)}
+.cat:last-child{border-bottom:0}
+.cat .top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.cat .name{font-weight:500}
+.cat.click .name::after{content:" ›";color:var(--muted)}
+.cat.open .name::after{content:" ⌄"}
+.bar{height:6px;border-radius:3px;background:var(--line);margin-top:6px;overflow:hidden}
+.bar span{display:block;height:100%;border-radius:3px}
+.list{margin:8px 0 2px;font-size:13px}
+.list div{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-top:1px dashed var(--line)}
+.list .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.list .dt{color:var(--muted);width:46px;flex:none}
+.msg{text-align:center;color:var(--muted);padding:60px 10px}
+.legend{font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+</style>
+</head>
+<body>
+<main id="app"><div class="msg">Lädt …</div></main>
+<script>
+const SUPABASE_URL = "https://xvhuljefiqvprabpapcb.supabase.co";
+const SUPABASE_KEY = "sb_publishable_E7jP8kgVCX3kTVs9KICmcA_M9TXuCkh";
+const MONTHS = ["Jan","Feb","Mär","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Dez"];
+const MONTHS_LONG = ["Januar","Februar","März","April","Mai","Juni","Juli","August","September","Oktober","November","Dezember"];
+const app = document.getElementById("app");
+
+const eur = c => (c/100).toLocaleString("de-DE",{style:"currency",currency:"EUR"});
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const fmtDay = s => { const [y,m,d] = s.split("-"); return d + "." + m + "."; };
+
+function b64(s){ s = s.replace(/-/g,"+").replace(/_/g,"/"); while (s.length % 4) s += "="; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
+
+async function load(){
+  const p = new URLSearchParams(location.hash.slice(1));
+  const id = p.get("id"), k = p.get("k");
+  if (!id || !k) throw new Error("Der Link ist unvollständig. Bitte den ganzen Link aus TaxLab öffnen.");
+  const r = await fetch(SUPABASE_URL + "/rest/v1/rpc/tl_share_get", {
+    method:"POST", headers:{"Content-Type":"application/json", apikey:SUPABASE_KEY, Authorization:"Bearer " + SUPABASE_KEY},
+    body: JSON.stringify({p_id:id})
+  });
+  if (!r.ok) throw new Error("Server nicht erreichbar (" + r.status + ").");
+  const rows = await r.json();
+  if (!rows.length) throw new Error("Diese Ansicht gibt es nicht mehr. Vielleicht wurde ein neuer Link erzeugt.");
+  const raw = b64(rows[0].payload);
+  const key = await crypto.subtle.importKey("raw", b64(k), "AES-GCM", false, ["decrypt"]);
+  let plain;
+  try { plain = await crypto.subtle.decrypt({name:"AES-GCM", iv: raw.slice(0,12)}, key, raw.slice(12)); }
+  catch(e){ throw new Error("Der Schlüssel im Link passt nicht."); }
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+
+const state = { year:null, month:0, acc:-1, open:new Set() };
+let data;
+
+function render(){
+  app.replaceChildren();
+  const head = el("div");
+  head.append(el("h1", null, "Haushalt"));
+  const gen = new Date(data.generated);
+  head.append(el("div","sub","Stand " + gen.toLocaleDateString("de-DE") + ", " + gen.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}) + " Uhr · aus TaxLab"));
+  app.append(head);
+
+  // Kontostände
+  app.append(el("div","sec","Kontostände"));
+  const grid = el("div","grid");
+  let total = 0, any = false;
+  data.accounts.forEach(a => {
+    if (a.balance == null) return;
+    any = true; total += a.balance;
+    const t = el("div","card tile");
+    t.append(el("div","t",a.name), el("div","v num",eur(a.balance)), el("div","d",a.kind + (a.date ? " · Stand " + fmtDay(a.date) + a.date.slice(0,4) : "")));
+    grid.append(t);
+  });
+  if (any){
+    const t = el("div","card tile total");
+    t.append(el("div","t","Zusammen"), el("div","v num",eur(total)), el("div","d","alle Konten"));
+    grid.prepend(t);
+  }
+  app.append(any ? grid : el("div","card sub","Keine Kontostände."));
+
+  // Filter
+  const years = [...new Set(data.cells.map(c => +c.m.slice(0,4)))].sort((a,b)=>b-a);
+  if (!years.length){ app.append(el("div","msg","Noch keine Buchungen freigegeben.")); return; }
+  if (!years.includes(state.year)) state.year = years[0];
+  app.append(el("div","sec","Zeitraum und Konto"));
+  const row = el("div","row");
+  const ys = el("select"); years.forEach(y => { const o = el("option",null,String(y)); o.value = y; if (y === state.year) o.selected = true; ys.append(o); });
+  ys.onchange = () => { state.year = +ys.value; state.month = 0; render(); };
+  const ms = el("select"); [["0","Ganzes Jahr"], ...MONTHS_LONG.map((n,i)=>[String(i+1),n])].forEach(([v,n]) => { const o = el("option",null,n); o.value = v; if (+v === state.month) o.selected = true; ms.append(o); });
+  ms.onchange = () => { state.month = +ms.value; render(); };
+  row.append(ys, ms);
+  app.append(row);
+  const chips = el("div","chips");
+  [[-1,"Alle Konten"], ...data.accounts.map((a,i)=>[i,a.name])].forEach(([i,n]) => {
+    if (i >= 0 && !data.cells.some(c => c.a === i)) return;
+    const c = el("button","chip" + (state.acc === i ? " on" : ""), n);
+    c.onclick = () => { state.acc = i; render(); };
+    chips.append(c);
+  });
+  app.append(chips);
+
+  const accOk = c => state.acc < 0 || c.a === state.acc;
+  const yearCells = data.cells.filter(c => +c.m.slice(0,4) === state.year && accOk(c));
+  const cells = yearCells.filter(c => !state.month || +c.m.slice(5,7) === state.month);
+  const sumIn = cells.reduce((s,c)=>s+c.i,0), sumOut = cells.reduce((s,c)=>s+c.o,0);
+
+  const label = state.month ? MONTHS_LONG[state.month-1] + " " + state.year : String(state.year);
+  const tiles = el("div","grid"); tiles.style.marginTop = "12px";
+  [["Eingänge", sumIn, "in"], ["Ausgaben", sumOut, "out"], ["Übrig", sumIn - sumOut, sumIn >= sumOut ? "in" : "out"]].forEach(([t,v,cls]) => {
+    const d = el("div","card tile"); d.append(el("div","t",t + " · " + label), el("div","v num " + cls, eur(v))); tiles.append(d);
+  });
+  app.append(tiles);
+
+  // Monatsverlauf
+  app.append(el("div","sec","Pro Monat " + state.year));
+  const mc = el("div","card");
+  const per = MONTHS.map((_,i) => { const cs = yearCells.filter(c => +c.m.slice(5,7) === i+1); return [cs.reduce((s,c)=>s+c.i,0), cs.reduce((s,c)=>s+c.o,0)]; });
+  const max = Math.max(1, ...per.flat());
+  const months = el("div","months");
+  per.forEach(([i,o], idx) => {
+    const col = el("div","mcol" + (state.month === idx+1 ? " sel" : ""));
+    col.title = MONTHS_LONG[idx] + ": Eingänge " + eur(i) + ", Ausgaben " + eur(o);
+    const bars = el("div","mbars");
+    const bi = el("span","i"); bi.style.height = (i/max*100) + "%";
+    const bo = el("span","o"); bo.style.height = (o/max*100) + "%";
+    bars.append(bi, bo); col.append(bars, el("small",null,MONTHS[idx]));
+    col.onclick = () => { state.month = state.month === idx+1 ? 0 : idx+1; render(); };
+    months.append(col);
+  });
+  mc.append(months);
+  const lg = el("div","legend"); const a = el("span"); const ai = el("i"); ai.style.background = "var(--in)"; a.append(ai, "Eingänge");
+  const b = el("span"); const bi2 = el("i"); bi2.style.background = "var(--out)"; b.append(bi2, "Ausgaben"); lg.append(a, b, el("span",null,"Monat antippen = nur dieser Monat"));
+  mc.append(lg);
+  app.append(mc);
+
+  // Kategorien
+  categoryBlock("Ausgaben nach Kategorie", cells, "o", "out");
+  categoryBlock("Eingänge nach Kategorie", cells, "i", "in");
+}
+
+function categoryBlock(title, cells, field, cls){
+  const by = {};
+  cells.forEach(c => { if (c[field]) by[c.c] = (by[c.c]||0) + c[field]; });
+  const list = Object.entries(by).sort((a,b)=>b[1]-a[1]);
+  app.append(el("div","sec",title));
+  const card = el("div","card");
+  if (!list.length){ card.append(el("div","sub","Nichts in diesem Zeitraum.")); app.append(card); return; }
+  const max = list[0][1];
+  list.forEach(([name, v]) => {
+    const detail = data.detail.includes(name);
+    const key = field + "|" + name;
+    const open = state.open.has(key);
+    const row = el("div","cat" + (detail ? " click" : "") + (open ? " open" : ""));
+    const top = el("div","top"); top.append(el("span","name",name), el("span","num " + cls, eur(v)));
+    const bar = el("div","bar"); const s = el("span"); s.style.width = (v/max*100) + "%"; s.style.background = "var(--" + cls + ")"; bar.append(s);
+    row.append(top, bar);
+    if (detail){
+      top.style.cursor = "pointer";
+      top.onclick = () => { open ? state.open.delete(key) : state.open.add(key); render(); };
+      if (open){
+        const l = el("div","list");
+        const bs = data.bookings.filter(b => b.c === name && (field === "i" ? b.x > 0 : b.x < 0)
+          && +b.d.slice(0,4) === state.year && (!state.month || +b.d.slice(5,7) === state.month)
+          && (state.acc < 0 || b.a === state.acc));
+        bs.forEach(b => {
+          const r = el("div"); r.append(el("span","dt",fmtDay(b.d)), el("span","n",b.n), el("span","num",eur(Math.abs(b.x))));
+          r.title = data.accounts[b.a] ? data.accounts[b.a].name : "";
+          l.append(r);
+        });
+        if (!bs.length) l.append(el("div","sub","Keine Buchungen."));
+        row.append(l);
+      }
+    }
+    card.append(row);
+  });
+  app.append(card);
+}
+
+load().then(d => { data = d; state.year = new Date().getFullYear(); render(); })
+  .catch(e => { app.replaceChildren(el("div","msg", e.message || String(e))); });
+addEventListener("hashchange", () => location.reload());
+</script>
+</body>
+</html>
