@@ -109,11 +109,13 @@ function render(){
   app.append(el("div","sec","Kontostände"));
   const grid = el("div","grid");
   let total = 0, any = false;
-  data.accounts.forEach(a => {
-    if (a.balance == null) return;
-    any = true; total += a.balance;
+  data.accounts.forEach((a, i) => {
+    const used = data.cells.some(c => c.a === i);
+    if (a.balance == null && !used) return;
     const t = el("div","card tile");
-    t.append(el("div","t",a.name), el("div","v num",eur(a.balance)), el("div","d",a.kind + (a.date ? " · Stand " + fmtDay(a.date) + a.date.slice(0,4) : "")));
+    if (a.balance != null){ any = true; total += a.balance; }
+    t.append(el("div","t",a.name), el("div","v num",a.balance != null ? eur(a.balance) : "–"),
+      el("div","d",a.kind + (a.date ? " · Stand " + fmtDay(a.date) + a.date.slice(0,4) : " · Stand unbekannt")));
     grid.append(t);
   });
   if (any){
@@ -192,7 +194,7 @@ function categoryBlock(title, cells, field, cls){
   if (!list.length){ card.append(el("div","sub","Nichts in diesem Zeitraum.")); app.append(card); return; }
   const max = list[0][1];
   list.forEach(([name, v]) => {
-    const detail = data.detail.includes(name);
+    const detail = data.bookings.some(b => b.c === name && (field === "i" ? b.x > 0 : b.x < 0));
     const key = field + "|" + name;
     const open = state.open.has(key);
     const row = el("div","cat" + (detail ? " click" : "") + (open ? " open" : ""));
